@@ -14,6 +14,13 @@ export const SCREEN_WIN = 'win';
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
+// Deterministic pseudo-random in [0, 1) from an integer: render must not use
+// Math.random(), or the same seed would not paint the same frame twice.
+function detRand(n) {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+
 export function createRenderer(canvas) {
   const context = canvas.getContext('2d');
   const view = { scale: 1, x: 0, y: 0 };
@@ -40,15 +47,23 @@ export function createRenderer(canvas) {
   }
 
   function bar(x, y, w, h, frac, color, label) {
-    context.fillStyle = 'rgba(0,0,0,0.55)';
+    context.fillStyle = 'rgba(0,0,0,0.78)';
     context.fillRect(x, y, w, h);
     context.fillStyle = color;
     context.fillRect(x + 1, y + 1, Math.max(0, (w - 2) * clamp(frac, 0, 1)), h - 2);
     context.strokeStyle = 'rgba(255,255,255,0.25)';
     context.lineWidth = 1;
     context.strokeRect(x + 0.5, y + 0.5, w, h);
+    // Bright label with a dark outline, so it stays readable over the bar
+    // fill at any fuel/hull level.
+    context.font = `700 11px ${FONT}`;
+    context.textAlign = 'center';
     context.textBaseline = 'middle';
-    text(label, x + w / 2, y + h / 2 + 0.5, 11, '#04101f', 'center', '700');
+    context.lineWidth = 3;
+    context.strokeStyle = 'rgba(0,0,0,0.85)';
+    context.strokeText(label, x + w / 2, y + h / 2 + 0.5);
+    context.fillStyle = '#ffffff';
+    context.fillText(label, x + w / 2, y + h / 2 + 0.5);
   }
 
   function drawBackground(state, time) {
@@ -179,7 +194,9 @@ export function createRenderer(canvas) {
     context.strokeStyle = PALETTE.accent;
     context.lineWidth = 2;
     context.beginPath();
-    context.arc(x, y, radius, time * 0.5, time * 0.5 + Math.PI * 2);
+    // A partial arc that rotates, so the ring visibly spins (a full 2π arc
+    // never looks like it moves).
+    context.arc(x, y, radius, time * 0.5, time * 0.5 + Math.PI * 1.25);
     context.stroke();
     context.fillStyle = '#dfe9ff';
     context.fillRect(x - 4, y - 4, 8, 8);
@@ -240,7 +257,7 @@ export function createRenderer(canvas) {
       context.translate(ship.x, ship.y);
       context.rotate(ship.angle);
       if (ship.thrusting) {
-        const flick = 10 + Math.random() * 8;
+        const flick = 10 + detRand(Math.floor(time * 60)) * 8;
         context.fillStyle = '#ff9a3d';
         context.beginPath();
         context.moveTo(-10, -5);
@@ -282,7 +299,7 @@ export function createRenderer(canvas) {
       context.arc(ship.x, ship.y, 24, -Math.PI / 2, -Math.PI / 2 + state.scanProgress * Math.PI * 2);
       context.stroke();
       context.textBaseline = 'top';
-      text('SCANNING…', ship.x, ship.y + 30, 12, PALETTE.accent, 'center', '700');
+      text('SCANNING…', ship.x, Math.max(ship.y - 36, 78), 12, PALETTE.accent, 'center', '700');
     }
   }
 
@@ -291,7 +308,8 @@ export function createRenderer(canvas) {
     for (const f of state.floaters) {
       if (!f.active) continue;
       context.globalAlpha = clamp(f.life / 1.4, 0, 1);
-      text(f.text, clamp(f.x, 110, FIELD.width - 110), Math.max(f.y, 62), 15, PALETTE.gold, 'center', '800');
+      // Keep floaters clear of the HUD hint line (y 60) and inside the field.
+      text(f.text, clamp(f.x, 110, FIELD.width - 110), Math.max(f.y, 110), 15, PALETTE.gold, 'center', '800');
     }
     context.globalAlpha = 1;
   }
@@ -317,12 +335,16 @@ export function createRenderer(canvas) {
     text(`SCORE ${state.score}`, 1070, 27, 15, PALETTE.gold, 'left', '800');
     // Hint line under the bar.
     context.textBaseline = 'top';
-    text('WASD / arrows — thrust    •    E or click — scan a planet in range    •    Gas giants refuel    •    P — pause', 16, 60, 12, PALETTE.muted, 'left');
+    text('WASD / arrows — thrust    •    E or click — scan a planet in range    •    Gas giants refuel    •    P / Esc — pause', 16, 60, 12, PALETTE.muted, 'left');
   }
 
   function drawLog(state) {
+    // Height from the lines actually drawn (slice(-6)), so there is no empty
+    // row when the log holds 7 entries; entries are kept short in world.js,
+    // so nothing is truncated here.
+    const lines = state.log.slice(-6);
     const w = 300;
-    const h = 34 + state.log.length * 19;
+    const h = 34 + lines.length * 19;
     const x = FIELD.width - w - 14;
     const y = 66;
     context.fillStyle = PALETTE.panel;
@@ -331,8 +353,8 @@ export function createRenderer(canvas) {
     context.strokeRect(x + 0.5, y + 0.5, w, h);
     context.textBaseline = 'top';
     text('✦ DISCOVERY LOG', x + 12, y + 10, 13, PALETTE.gold, 'left', '800');
-    state.log.slice(-6).forEach((line, i) => {
-      text(line.length > 46 ? line.slice(0, 45) + '…' : line, x + 12, y + 34 + i * 19, 12, i === state.log.slice(-6).length - 1 ? PALETTE.text : PALETTE.muted, 'left');
+    lines.forEach((line, i) => {
+      text(line, x + 12, y + 34 + i * 19, 12, i === lines.length - 1 ? PALETTE.text : PALETTE.muted, 'left');
     });
   }
 
@@ -361,6 +383,16 @@ export function createRenderer(canvas) {
       context.arc(x + p.x * sx, y + p.y * sy, p.scanned ? 2.4 : 1.6, 0, Math.PI * 2);
       context.fill();
     }
+    for (const a of state.asteroids) {
+      context.fillStyle = 'rgba(154,163,178,0.9)';
+      context.beginPath();
+      context.arc(x + a.x * sx, y + a.y * sy, 1.2, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.fillStyle = PALETTE.accent;
+    context.beginPath();
+    context.arc(x + STATION.x * sx, y + STATION.y * sy, 3, 0, Math.PI * 2);
+    context.fill();
     const ship = state.ship;
     context.fillStyle = '#ffffff';
     context.strokeStyle = PALETTE.accent;
@@ -371,11 +403,13 @@ export function createRenderer(canvas) {
     context.stroke();
   }
 
-  function drawPanel(title, lines, prompt, accent) {
+  function drawPanel(title, lines, prompt, accent, top) {
     const width = 640;
     const height = 150 + lines.length * 30;
     const x = (FIELD.width - width) / 2;
-    const y = (FIELD.height - height) / 2;
+    // Centred by default; the title panel sits high so the ship and Relay
+    // Lumen below it stay visible on the cover.
+    const y = top !== undefined ? top : (FIELD.height - height) / 2;
     context.fillStyle = 'rgba(4, 8, 20, 0.88)';
     context.fillRect(x, y, width, height);
     context.strokeStyle = accent || PALETTE.accent;
@@ -396,8 +430,9 @@ export function createRenderer(canvas) {
     context.fillRect(0, 0, canvas.width, canvas.height);
     // Screen shake (render-only; the simulation stays deterministic).
     const sh = state.shake > 0 ? state.shake * 12 : 0;
-    const shx = sh ? (Math.random() - 0.5) * sh : 0;
-    const shy = sh ? (Math.random() - 0.5) * sh : 0;
+    const frameNo = Math.floor(time * 60);
+    const shx = sh ? (detRand(frameNo * 2 + 1) - 0.5) * sh : 0;
+    const shy = sh ? (detRand(frameNo * 2 + 2) - 0.5) * sh : 0;
     context.setTransform(view.scale, 0, 0, view.scale, view.x + shx * view.scale, view.y + shy * view.scale);
     drawBackground(state, time);
     for (const s of state.systems) drawStar(s);
@@ -414,19 +449,17 @@ export function createRenderer(canvas) {
     if (screen === SCREEN_TITLE) {
       drawPanel('VOIDLIGHT SURVEY', [
         'Pilot the survey ship SS Lumen across Kepler Verge.',
-        'Scan all 14 worlds, harvest Kristal, Data and Kredit,',
-        'dodge the asteroids — and bring the map home.',
-        '',
+        'Scan all 14 worlds, harvest Kristal, Data and Kredit, dodge asteroids.',
         'WASD / arrows to thrust  •  E or click to scan  •  Gas giants refuel',
         best > 0 ? `Best score: ${best}` : 'No survey yet — the Verge is waiting.',
-      ], 'Press Space or click to launch', PALETTE.accent);
+      ], 'Press Space or click to launch', PALETTE.accent, 48);
       return;
     }
     drawHud(state);
     drawLog(state);
     drawMinimap(state);
     if (screen === SCREEN_PAUSED) {
-      drawPanel('PAUSED', ['The Verge will wait for you.'], 'Press P or click to resume', PALETTE.muted);
+      drawPanel('PAUSED', ['The Verge will wait for you.'], 'Press P / Esc, Space or click to resume', PALETTE.muted);
     } else if (screen === SCREEN_OVER) {
       drawPanel('SHIP LOST', [
         `The SS Lumen broke apart among the asteroids.`,
