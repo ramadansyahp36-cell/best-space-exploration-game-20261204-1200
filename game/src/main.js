@@ -8,7 +8,7 @@
 // window.__shotReady for a screenshot.
 import { BEST_KEY, STEP } from './config.js';
 import { createRandom } from './random.js';
-import { createWorld, EVENT_HIT, EVENT_OVER, EVENT_SCAN, EVENT_WIN } from './world.js';
+import { createWorld, EVENT_HIT, EVENT_OVER, EVENT_REFUEL, EVENT_SCAN, EVENT_WIN } from './world.js';
 import { ACTION_CONFIRM, ACTION_PAUSE, ACTION_SCAN, createInput } from './input.js';
 import { initAudio, sfx } from './audio.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN } from './render.js';
@@ -61,6 +61,7 @@ function runGame() {
   let best = readBest();
   let accumulator = 0;
   let last = performance.now();
+  let lastRefuelNote = -10;
 
   function announce(message) {
     status.textContent = message;
@@ -87,16 +88,21 @@ function runGame() {
   }
 
   function handleActions(actions) {
+    // Returns true when this press just moved the game into PLAY (start or
+    // resume), so the same click is not also treated as a scan this frame.
     if (actions & ACTION_CONFIRM && (screen === SCREEN_TITLE || screen === SCREEN_OVER || screen === SCREEN_WIN)) {
       initAudio();
       startGame();
+      return true;
     } else if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
       screen = SCREEN_PAUSED;
       announce('Paused.');
     } else if (actions & (ACTION_PAUSE | ACTION_CONFIRM) && screen === SCREEN_PAUSED) {
       screen = SCREEN_PLAY;
       announce('Playing.');
+      return true;
     }
+    return false;
   }
 
   function step(actions) {
@@ -109,6 +115,10 @@ function runGame() {
     const events = world.step(STEP, thrust, scan, false);
     if (events & EVENT_SCAN) { sfx.scan(); announce(`Scanned. ${world.state.surveyed} of 14 worlds surveyed.`); }
     if (events & EVENT_HIT) { sfx.hit(); announce(`Hull hit. Hull ${Math.round(world.state.ship.hull)}.`); }
+    if (events & EVENT_REFUEL && world.state.elapsed - lastRefuelNote > 3) {
+      lastRefuelNote = world.state.elapsed;
+      announce('Refuelling at Relay Lumen — fuel and hull restoring.');
+    }
     if (events & EVENT_WIN) endGame(true);
     else if (events & EVENT_OVER) endGame(false);
   }
@@ -129,10 +139,18 @@ function runGame() {
       world.state.hoverPlanet = null;
     }
     const actions = input.takeActions();
-    handleActions(actions);
+    const clicked = input.takeClick();
+    const enteredPlay = handleActions(actions);
     if (screen === SCREEN_TITLE || screen === SCREEN_PLAY) {
+      // One-shot actions (scan, and a click while already playing) belong to
+      // the first sub-step only — otherwise a slow frame re-scans every step.
+      let first = true;
       while (accumulator >= STEP && (screen === SCREEN_TITLE || screen === SCREEN_PLAY)) {
-        step(actions);
+        let stepActions = actions;
+        if (!first) stepActions &= ~ACTION_SCAN;
+        else if (clicked && screen === SCREEN_PLAY && !enteredPlay) stepActions |= ACTION_SCAN;
+        step(stepActions);
+        first = false;
         accumulator -= STEP;
       }
     } else {

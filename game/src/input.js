@@ -55,7 +55,10 @@ export function createInput(target) {
     pointer.y = event.clientY - rect.top;
     pointer.inside = true;
     clicked = true;
-    actions |= ACTION_CONFIRM | ACTION_SCAN;
+    // Click is confirm only: it must never also fire a scan, or a click that
+    // unpauses (or starts) the game scans in the same frame. Click-to-scan is
+    // handled in main.js from takeClick(), only while already playing.
+    actions |= ACTION_CONFIRM;
   });
 
   return {

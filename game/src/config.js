@@ -14,7 +14,6 @@ export const SHIP = {
   drag: 0.55,
   fuelDrain: 2.0,
   invulnerable: 1.0,
-  turn: 0,
 };
 
 export const SCAN = {
