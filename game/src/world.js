@@ -12,12 +12,12 @@ export const EVENT_WIN = 8;
 export const EVENT_REFUEL = 16;
 
 export const PLANET_TYPES = {
-  terran: { label: 'Terran World', data: 12, crystal: 0, credits: 25, fuel: 0, color: '#4da6ff', color2: '#1d5fb8' },
-  crystal: { label: 'Crystal World', data: 6, crystal: 18, credits: 10, fuel: 0, color: '#c084fc', color2: '#6d28d9' },
-  ice: { label: 'Ice World', data: 8, crystal: 6, credits: 5, fuel: 20, color: '#bfe9ff', color2: '#5aa9d6' },
-  volcanic: { label: 'Volcanic World', data: 4, crystal: 12, credits: 15, fuel: 0, color: '#ff7a45', color2: '#8c2f10' },
-  gas: { label: 'Gas Giant', data: 8, crystal: 0, credits: 10, fuel: 50, color: '#f2b879', color2: '#a86a2e' },
-  ruin: { label: 'Ancient Ruin', data: 20, crystal: 4, credits: 40, fuel: 0, color: '#7dffb0', color2: '#1f7a4d' },
+  terran: { label: 'Terran World', short: 'Terran', data: 12, crystal: 0, credits: 25, fuel: 0, color: '#4da6ff', color2: '#1d5fb8' },
+  crystal: { label: 'Crystal World', short: 'Crystal', data: 6, crystal: 18, credits: 10, fuel: 0, color: '#c084fc', color2: '#6d28d9' },
+  ice: { label: 'Ice World', short: 'Ice', data: 8, crystal: 6, credits: 5, fuel: 20, color: '#bfe9ff', color2: '#5aa9d6' },
+  volcanic: { label: 'Volcanic World', short: 'Volcanic', data: 4, crystal: 12, credits: 15, fuel: 0, color: '#ff7a45', color2: '#8c2f10' },
+  gas: { label: 'Gas Giant', short: 'Gas', data: 8, crystal: 0, credits: 10, fuel: 50, color: '#f2b879', color2: '#a86a2e' },
+  ruin: { label: 'Ancient Ruin', short: 'Ruin', data: 20, crystal: 4, credits: 40, fuel: 0, color: '#7dffb0', color2: '#1f7a4d' },
 };
 
 // Hand-placed systems: the map is the same every run, only orbit angles,
@@ -29,7 +29,7 @@ const SYSTEMS = [
   { name: 'Veyl', x: 640, y: 115, color: '#cfe6ff', radius: 18, planets: [
     { name: 'Veyl Prime', type: 'gas', orbit: 70, size: 20 },
     { name: 'Veyl Frost', type: 'ice', orbit: 104, size: 10 } ] },
-  { name: 'Korran', x: 1100, y: 155, color: '#ff9a5c', radius: 24, planets: [
+  { name: 'Korran', x: 1100, y: 300, color: '#ff9a5c', radius: 24, planets: [
     { name: 'Korran Ash', type: 'volcanic', orbit: 66, size: 12 },
     { name: 'Korran Shard', type: 'crystal', orbit: 100, size: 10 } ] },
   { name: 'Ilyss', x: 285, y: 445, color: '#b78cff', radius: 19, planets: [
@@ -90,6 +90,10 @@ export function createWorld(random) {
     });
   }
 
+  // Snapshot of the asteroids' initial state, so reset() can put every rock
+  // back where the seed put it instead of leaving it mid-drift.
+  const asteroidInit = asteroids.map((a) => ({ ...a, verts: [...a.verts] }));
+
   const ship = { x: 640, y: 440, vx: 0, vy: 0, angle: -Math.PI / 2, fuel: 100, hull: 100, invulnerable: 0, thrusting: false };
   // Object pools (pre-allocated, toggled active — no allocation in the loop):
   // thrust particles and floating pickup texts.
@@ -99,9 +103,9 @@ export function createWorld(random) {
   for (let i = 0; i < 8; i += 1) floaters.push({ active: false, x: 0, y: 0, text: '', life: 0 });
   const state = {
     ship, systems, planets, asteroids, stars, nebulae, particles, floaters,
-    crystal: 0, data: 0, credits: 0, score: 0, surveyed: 0,
+    crystal: 0, data: 0, credits: 0, score: 0, surveyed: 0, winBonus: 0,
     elapsed: 0, log: [], scanTarget: null, scanProgress: 0, won: false, over: false,
-    hoverPlanet: null, shake: 0,
+    hoverPlanet: null, shake: 0, emergency: false, reserveAnnounced: false,
   };
 
   function spawnParticle(x, y, vx, vy) {
@@ -127,12 +131,19 @@ export function createWorld(random) {
     ship.x = 640; ship.y = 440; ship.vx = 0; ship.vy = 0; ship.angle = -Math.PI / 2;
     ship.fuel = 100; ship.hull = 100; ship.invulnerable = 0; ship.thrusting = false;
     for (const p of planets) { p.scanned = false; p.angle = random() * Math.PI * 2; }
-    state.crystal = 0; state.data = 0; state.credits = 0; state.score = 0; state.surveyed = 0;
+    for (let i = 0; i < asteroids.length; i += 1) {
+      const a = asteroids[i];
+      const s = asteroidInit[i];
+      a.x = s.x; a.y = s.y; a.vx = s.vx; a.vy = s.vy; a.r = s.r;
+      a.rot = s.rot; a.vr = s.vr; a.verts = [...s.verts];
+    }
+    state.crystal = 0; state.data = 0; state.credits = 0; state.score = 0; state.surveyed = 0; state.winBonus = 0;
     state.elapsed = 0; state.log = []; state.scanTarget = null; state.scanProgress = 0;
     state.won = false; state.over = false; state.hoverPlanet = null; state.shake = 0;
+    state.emergency = false; state.reserveAnnounced = false;
     for (const pt of particles) pt.active = false;
     for (const f of floaters) f.active = false;
-    state.log.push('SS Lumen launched from Relay Lumen. Survey all 14 worlds of Kepler Verge.');
+    state.log.push('SS Lumen launched — survey 14 worlds.');
     updatePlanetPositions(0);
   }
 
@@ -188,6 +199,22 @@ export function createWorld(random) {
         );
       }
     }
+    // Emergency reserve: fuel at 0 is a softlock far from any refuel, so the
+    // ship trickles fuel back (up to 15) while it is not thrusting, enough to
+    // limp to a gas giant or the relay. Announced once per run.
+    if (!harmless) {
+      if (ship.fuel <= 0 && !state.emergency) {
+        state.emergency = true;
+        if (!state.reserveAnnounced) {
+          state.reserveAnnounced = true;
+          addLog('Fuel empty! Emergency reserve active.');
+        }
+      }
+      if (state.emergency && !thrusting) {
+        ship.fuel = Math.min(15, ship.fuel + 1.5 * dt);
+        if (ship.fuel >= 15) state.emergency = false;
+      }
+    }
     // Drag and speed cap.
     const sp = Math.hypot(ship.vx, ship.vy);
     if (sp > SHIP.maxSpeed) { ship.vx *= SHIP.maxSpeed / sp; ship.vy *= SHIP.maxSpeed / sp; }
@@ -226,8 +253,16 @@ export function createWorld(random) {
     // Scanning.
     if (!harmless) {
       if (scanRequest && !state.scanTarget) {
-        const { planet, dist: d } = nearestUnscanned();
-        if (planet && d < SCAN.range) { state.scanTarget = planet; state.scanProgress = 0; }
+        // Scan the planet under the cursor when it is in range; otherwise the
+        // nearest unscanned planet in range (keyboard E with no hover).
+        const hover = state.hoverPlanet;
+        let target = null;
+        if (hover && !hover.scanned && dist(ship.x, ship.y, hover.x, hover.y) < SCAN.range) target = hover;
+        else {
+          const { planet, dist: d } = nearestUnscanned();
+          if (planet && d < SCAN.range) target = planet;
+        }
+        if (target) { state.scanTarget = target; state.scanProgress = 0; }
       }
       if (state.scanTarget) {
         const t = state.scanTarget;
@@ -248,13 +283,28 @@ export function createWorld(random) {
             if (def.data) gains.push(`+${def.data} Data`);
             if (def.credits) gains.push(`+${def.credits} Kredit`);
             if (def.fuel) gains.push(`+${def.fuel} Fuel`);
-            addLog(`Scanned ${t.name} (${def.label}) — ${gains.join(', ')}`);
+            // Short log line that fits the 300 px panel without truncation:
+            // drop trailing gains until it fits (~42 chars).
+            let entry = `${t.name} (${def.short}) ${gains.join(' ')}`;
+            while (entry.length > 42 && gains.length > 1) {
+              gains.pop();
+              entry = `${t.name} (${def.short}) ${gains.join(' ')}`;
+            }
+            addLog(entry);
             spawnFloater(t.x, t.y - t.size - 22, gains.join('  '));
             state.scanTarget = null; state.scanProgress = 0;
             events |= EVENT_SCAN;
             if (state.surveyed >= MISSION.planetsToSurvey) {
               state.won = true;
-              addLog('ALL WORLDS SURVEYED — mission complete! Kepler Verge mapped.');
+              // End bonus, so the final score varies with how the run went:
+              // hull and fuel left over plus a speed bonus for finishing fast.
+              const hullBonus = Math.round(ship.hull);
+              const fuelBonus = Math.round(ship.fuel);
+              const timeBonus = Math.max(0, Math.round(900 - state.elapsed * 1.5));
+              state.winBonus = hullBonus + fuelBonus + timeBonus;
+              state.score += state.winBonus;
+              addLog(`Mission bonus +${state.winBonus}!`);
+              addLog('ALL WORLDS SURVEYED — mission complete!');
               events |= EVENT_WIN;
             }
           }
