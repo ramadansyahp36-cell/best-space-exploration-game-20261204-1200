@@ -20,7 +20,7 @@ export const SHIP = {
 export const SCAN = {
   range: 135,
   holdRange: 175,
-  seconds: 0.9,
+  seconds: 2.0,
 };
 
 export const STATION = { x: 640, y: 360, radius: 26, range: 130, refuel: 10, repair: 6 };

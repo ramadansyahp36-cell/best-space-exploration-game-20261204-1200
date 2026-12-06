@@ -220,6 +220,7 @@ export function createRenderer(canvas) {
   function drawShip(state, time) {
     const ship = state.ship;
     for (const pt of state.particles) {
+      if (!pt.active) continue;
       context.globalAlpha = clamp(pt.life / pt.max, 0, 1);
       context.fillStyle = pt.life > pt.max * 0.5 ? '#ffd166' : '#ff7a45';
       context.beginPath();
@@ -283,6 +284,16 @@ export function createRenderer(canvas) {
       context.textBaseline = 'top';
       text('SCANNING…', ship.x, ship.y + 30, 12, PALETTE.accent, 'center', '700');
     }
+  }
+
+  function drawFloaters(state) {
+    context.textBaseline = 'top';
+    for (const f of state.floaters) {
+      if (!f.active) continue;
+      context.globalAlpha = clamp(f.life / 1.4, 0, 1);
+      text(f.text, clamp(f.x, 110, FIELD.width - 110), Math.max(f.y, 62), 15, PALETTE.gold, 'center', '800');
+    }
+    context.globalAlpha = 1;
   }
 
   function drawHud(state) {
@@ -383,7 +394,11 @@ export function createRenderer(canvas) {
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.fillStyle = PALETTE.backdrop;
     context.fillRect(0, 0, canvas.width, canvas.height);
-    context.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
+    // Screen shake (render-only; the simulation stays deterministic).
+    const sh = state.shake > 0 ? state.shake * 12 : 0;
+    const shx = sh ? (Math.random() - 0.5) * sh : 0;
+    const shy = sh ? (Math.random() - 0.5) * sh : 0;
+    context.setTransform(view.scale, 0, 0, view.scale, view.x + shx * view.scale, view.y + shy * view.scale);
     drawBackground(state, time);
     for (const s of state.systems) drawStar(s);
     for (const p of state.planets) {
@@ -393,6 +408,9 @@ export function createRenderer(canvas) {
     drawStation(time);
     drawAsteroids(state);
     drawShip(state, time);
+    drawFloaters(state);
+    // HUD and panels stay steady: drop the shake offset before drawing them.
+    context.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
     if (screen === SCREEN_TITLE) {
       drawPanel('VOIDLIGHT SURVEY', [
         'Pilot the survey ship SS Lumen across Kepler Verge.',

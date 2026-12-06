@@ -91,13 +91,37 @@ export function createWorld(random) {
   }
 
   const ship = { x: 640, y: 440, vx: 0, vy: 0, angle: -Math.PI / 2, fuel: 100, hull: 100, invulnerable: 0, thrusting: false };
+  // Object pools (pre-allocated, toggled active — no allocation in the loop):
+  // thrust particles and floating pickup texts.
   const particles = [];
+  for (let i = 0; i < 96; i += 1) particles.push({ active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 0.6, size: 2 });
+  const floaters = [];
+  for (let i = 0; i < 8; i += 1) floaters.push({ active: false, x: 0, y: 0, text: '', life: 0 });
   const state = {
-    ship, systems, planets, asteroids, stars, nebulae, particles,
+    ship, systems, planets, asteroids, stars, nebulae, particles, floaters,
     crystal: 0, data: 0, credits: 0, score: 0, surveyed: 0,
     elapsed: 0, log: [], scanTarget: null, scanProgress: 0, won: false, over: false,
-    hoverPlanet: null,
+    hoverPlanet: null, shake: 0,
   };
+
+  function spawnParticle(x, y, vx, vy) {
+    for (const pt of particles) {
+      if (pt.active) continue;
+      pt.active = true;
+      pt.x = x; pt.y = y; pt.vx = vx; pt.vy = vy;
+      pt.max = 0.35 + random() * 0.25; pt.life = pt.max;
+      pt.size = 2 + random() * 2;
+      return;
+    }
+  }
+
+  function spawnFloater(x, y, text) {
+    for (const f of floaters) {
+      if (f.active) continue;
+      f.active = true; f.x = x; f.y = y; f.text = text; f.life = 1.4;
+      return;
+    }
+  }
 
   function reset() {
     ship.x = 640; ship.y = 440; ship.vx = 0; ship.vy = 0; ship.angle = -Math.PI / 2;
@@ -105,8 +129,9 @@ export function createWorld(random) {
     for (const p of planets) { p.scanned = false; p.angle = random() * Math.PI * 2; }
     state.crystal = 0; state.data = 0; state.credits = 0; state.score = 0; state.surveyed = 0;
     state.elapsed = 0; state.log = []; state.scanTarget = null; state.scanProgress = 0;
-    state.won = false; state.over = false; state.hoverPlanet = null;
-    particles.length = 0;
+    state.won = false; state.over = false; state.hoverPlanet = null; state.shake = 0;
+    for (const pt of particles) pt.active = false;
+    for (const f of floaters) f.active = false;
     state.log.push('SS Lumen launched from Relay Lumen. Survey all 14 worlds of Kepler Verge.');
     updatePlanetPositions(0);
   }
@@ -155,10 +180,12 @@ export function createWorld(random) {
       ship.vy += ny * SHIP.accel * dt;
       ship.angle = Math.atan2(ny, nx);
       ship.fuel = Math.max(0, ship.fuel - SHIP.fuelDrain * dt);
-      if (particles.length < 120 && Math.random() < 0.9) {
-        particles.push({ x: ship.x - Math.cos(ship.angle) * 14, y: ship.y - Math.sin(ship.angle) * 14,
-          vx: -Math.cos(ship.angle) * 90 + (Math.random() - 0.5) * 40, vy: -Math.sin(ship.angle) * 90 + (Math.random() - 0.5) * 40,
-          life: 0.35 + Math.random() * 0.25, max: 0.6, size: 2 + Math.random() * 2 });
+      if (random() < 0.9) {
+        spawnParticle(
+          ship.x - Math.cos(ship.angle) * 14, ship.y - Math.sin(ship.angle) * 14,
+          -Math.cos(ship.angle) * 90 + (random() - 0.5) * 40,
+          -Math.sin(ship.angle) * 90 + (random() - 0.5) * 40,
+        );
       }
     }
     // Drag and speed cap.
@@ -170,8 +197,17 @@ export function createWorld(random) {
     ship.y = Math.min(FIELD.height - 16, Math.max(16, ship.y + ship.vy * dt));
     if (ship.invulnerable > 0) ship.invulnerable = Math.max(0, ship.invulnerable - dt);
 
-    for (const pt of particles) { pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.life -= dt; }
-    for (let i = particles.length - 1; i >= 0; i -= 1) if (particles[i].life <= 0) particles.splice(i, 1);
+    for (const pt of particles) {
+      if (!pt.active) continue;
+      pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.life -= dt;
+      if (pt.life <= 0) pt.active = false;
+    }
+    for (const f of floaters) {
+      if (!f.active) continue;
+      f.y -= 26 * dt; f.life -= dt;
+      if (f.life <= 0) f.active = false;
+    }
+    if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 1.6);
 
     for (const a of asteroids) {
       a.x += a.vx * dt; a.y += a.vy * dt; a.rot += a.vr * dt;
@@ -213,6 +249,7 @@ export function createWorld(random) {
             if (def.credits) gains.push(`+${def.credits} Kredit`);
             if (def.fuel) gains.push(`+${def.fuel} Fuel`);
             addLog(`Scanned ${t.name} (${def.label}) — ${gains.join(', ')}`);
+            spawnFloater(t.x, t.y - t.size - 22, gains.join('  '));
             state.scanTarget = null; state.scanProgress = 0;
             events |= EVENT_SCAN;
             if (state.surveyed >= MISSION.planetsToSurvey) {
@@ -231,6 +268,7 @@ export function createWorld(random) {
         if (dist(ship.x, ship.y, a.x, a.y) < a.r + SHIP.radius - 2) {
           ship.hull -= ASTEROID.hitDamage;
           ship.invulnerable = SHIP.invulnerable;
+          state.shake = 0.6;
           // Bounce away from the rock.
           const d = Math.max(1, dist(ship.x, ship.y, a.x, a.y));
           ship.vx = ((ship.x - a.x) / d) * 220;
